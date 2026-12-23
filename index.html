@@ -1,41 +1,859 @@
-<!-- ... existing code ... -->
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#0B1120" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="Личная Касса" />
-  <link id="dynamicManifest" rel="manifest" href="" />
-  <link id="dynamicAppleIcon" rel="apple-touch-icon" href="" />
   <title>Личная Касса — Универсальный учёт финансов</title>
+  <!-- Подключение Telegram Mini App SDK и Tailwind CSS -->
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <script src="https://cdn.tailwindcss.com"></script>
-<!-- ... existing code ... -->
-          await persistTransaction(txObj);
-          if (window.Telegram?.WebApp?.HapticFeedback) {
-            window.Telegram.WebApp.HapticFeedback.notificationOccurred('success');
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', '-apple-system', 'BlinkMacSystemFont', 'sans-serif']
           }
-          closeEntryModal();
-          showToast(editId ? 'Запись обновлена' : 'Запись добавлена в кассу');
-        });
+        }
       }
-<!-- ... existing code ... -->
-    // Инициализация Telegram Mini App (если открыто внутри Telegram)
+    };
+  </script>
+</head>
+<body class="bg-[#0B1120] text-slate-100 font-sans antialiased selection:bg-blue-500 selection:text-white pb-24">
+
+  <!-- Верхняя панель навигации -->
+  <header class="sticky top-0 z-30 bg-[#0B1120]/95 backdrop-blur-md border-b border-slate-800/80 px-4 py-3">
+    <div class="max-w-xl mx-auto flex items-center justify-between gap-2">
+      <div class="flex items-center gap-2.5">
+        <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-amber-400 to-amber-500 text-slate-950 font-extrabold text-lg flex items-center justify-center shadow-md shadow-amber-500/20">
+          ₸
+        </div>
+        <div>
+          <h1 class="text-base font-bold leading-tight text-white">Личная Касса</h1>
+          <div class="flex items-center gap-1.5 text-[11px] text-slate-400">
+            <span id="syncDot" class="w-2 h-2 rounded-full bg-slate-500 inline-block"></span>
+            <span id="syncLabel">Локально на устройстве</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-1.5">
+        <button type="button" onclick="switchTab('sync')" class="px-3 py-2 rounded-xl bg-slate-800/90 hover:bg-slate-700 text-xs font-semibold text-amber-300 border border-slate-700/80 transition active:scale-95">
+          Синхрон
+        </button>
+        <button type="button" onclick="exportCSV()" class="px-3 py-2 rounded-xl bg-slate-800/90 hover:bg-slate-700 text-xs font-semibold text-slate-200 border border-slate-700/80 transition active:scale-95">
+          Excel
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Основной контейнер -->
+  <main class="max-w-xl mx-auto px-4 pt-3">
+
+    <!-- ==================== ВКЛАДКА 1: КАССА ==================== -->
+    <section id="tab-kassa" class="space-y-3">
+      <!-- 4 карточки ключевых показателей -->
+      <div class="grid grid-cols-2 gap-2.5">
+        <div class="bg-slate-900/90 border border-slate-800 rounded-2xl p-3.5">
+          <div class="text-[11px] font-medium text-slate-400 mb-1">Доходы (всего)</div>
+          <div id="kpi-income" class="text-lg font-extrabold text-emerald-400 tracking-tight">0 ₸</div>
+          <div id="kpi-income-sub" class="text-[10px] text-slate-500 mt-0.5">Поступления в кассу</div>
+        </div>
+
+        <div class="bg-slate-900/90 border border-slate-800 rounded-2xl p-3.5">
+          <div class="text-[11px] font-medium text-slate-400 mb-1">Расходы (нетто)</div>
+          <div id="kpi-expense" class="text-lg font-extrabold text-rose-400 tracking-tight">0 ₸</div>
+          <div id="kpi-expense-sub" class="text-[10px] text-slate-500 mt-0.5">За вычетом возвратов</div>
+        </div>
+
+        <div class="bg-slate-900/90 border border-slate-800 rounded-2xl p-3.5">
+          <div class="text-[11px] font-medium text-slate-400 mb-1">Баланс (Итог)</div>
+          <div id="kpi-balance" class="text-lg font-extrabold text-white tracking-tight">0 ₸</div>
+          <div id="kpi-balance-sub" class="text-[10px] text-slate-500 mt-0.5">Доходы минус расходы</div>
+        </div>
+
+        <div class="bg-slate-900/90 border border-slate-800 rounded-2xl p-3.5">
+          <div class="text-[11px] font-medium text-slate-400 mb-1">Чистыми (после налога)</div>
+          <div id="kpi-net" class="text-lg font-extrabold text-sky-400 tracking-tight">0 ₸</div>
+          <div id="kpi-net-sub" class="text-[10px] text-slate-500 mt-0.5">При ставке 20%</div>
+        </div>
+      </div>
+
+      <!-- Разбивка по счетам -->
+      <div class="bg-slate-900/70 border border-slate-800/90 rounded-2xl px-3.5 py-2.5 flex items-center justify-between text-xs">
+        <div>
+          <span class="text-slate-400">Карта:</span>
+          <strong id="acc-card" class="text-slate-200 ml-1">0 ₸</strong>
+        </div>
+        <div>
+          <span class="text-slate-400">Нал:</span>
+          <strong id="acc-cash" class="text-slate-200 ml-1">0 ₸</strong>
+        </div>
+        <div>
+          <span class="text-slate-400">Счёт:</span>
+          <strong id="acc-bank" class="text-slate-200 ml-1">0 ₸</strong>
+        </div>
+      </div>
+
+      <!-- Фильтры по категориям -->
+      <div id="category-filters" class="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">
+        <button type="button" data-cat="ALL" onclick="setCategoryFilter('ALL', this)" class="filter-chip px-3 py-1.5 rounded-full text-xs font-semibold bg-blue-600 text-white whitespace-nowrap">
+          Все операции
+        </button>
+        <button type="button" data-cat="Основной проект" onclick="setCategoryFilter('Основной проект', this)" class="filter-chip px-3 py-1.5 rounded-full text-xs font-semibold bg-slate-800/80 text-slate-300 border border-slate-700/70 whitespace-nowrap">
+          Основной проект
+        </button>
+        <button type="button" data-cat="Закуп / Товар" onclick="setCategoryFilter('Закуп / Товар', this)" class="filter-chip px-3 py-1.5 rounded-full text-xs font-semibold bg-slate-800/80 text-slate-300 border border-slate-700/70 whitespace-nowrap">
+          Закуп / Товар
+        </button>
+        <button type="button" data-cat="Логистика / Транспорт" onclick="setCategoryFilter('Логистика / Транспорт', this)" class="filter-chip px-3 py-1.5 rounded-full text-xs font-semibold bg-slate-800/80 text-slate-300 border border-slate-700/70 whitespace-nowrap">
+          Логистика
+        </button>
+        <button type="button" data-cat="Операционные" onclick="setCategoryFilter('Операционные', this)" class="filter-chip px-3 py-1.5 rounded-full text-xs font-semibold bg-slate-800/80 text-slate-300 border border-slate-700/70 whitespace-nowrap">
+          Операционные
+        </button>
+        <button type="button" data-cat="Личные" onclick="setCategoryFilter('Личные', this)" class="filter-chip px-3 py-1.5 rounded-full text-xs font-semibold bg-slate-800/80 text-slate-300 border border-slate-700/70 whitespace-nowrap">
+          Личные
+        </button>
+      </div>
+
+      <!-- Поиск по описанию -->
+      <div class="relative">
+        <input type="text" id="searchInput" oninput="renderAll()" placeholder="Поиск по описанию или сумме..." class="w-full bg-slate-900 border border-slate-800 rounded-xl px-3.5 py-2.5 text-sm text-slate-100 placeholder-slate-500 focus:outline-none focus:border-blue-500" />
+      </div>
+
+      <!-- Лента операций -->
+      <div id="tx-list" class="space-y-2"></div>
+    </section>
+
+    <!-- ==================== ВКЛАДКА 2: КАЛЬКУЛЯТОР ПРИБЫЛИ ==================== -->
+    <section id="tab-calc" class="hidden space-y-3">
+      <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3">
+        <div class="flex items-center justify-between">
+          <h2 class="text-base font-bold text-white">Расчёт чистой прибыли</h2>
+          <button type="button" onclick="syncCalcFromLedger()" class="px-3 py-1.5 rounded-xl bg-blue-600/20 text-blue-400 border border-blue-500/30 text-xs font-semibold active:scale-95">
+            Взять из кассы
+          </button>
+        </div>
+
+        <div>
+          <label class="block text-xs font-semibold text-slate-400 mb-1">Выручка / Поступления (₸)</label>
+          <input type="number" id="calc-rev" inputmode="numeric" value="0" oninput="renderCalculator()" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-lg font-bold text-emerald-400 focus:outline-none focus:border-blue-500" />
+        </div>
+
+        <div>
+          <label class="block text-xs font-semibold text-slate-400 mb-1">Все расходы и себестоимость (₸)</label>
+          <input type="number" id="calc-cost" inputmode="numeric" value="0" oninput="renderCalculator()" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-lg font-bold text-rose-400 focus:outline-none focus:border-blue-500" />
+        </div>
+
+        <div>
+          <div class="flex items-center justify-between mb-1">
+            <label class="text-xs font-semibold text-slate-400">Налог / Резерв от прибыли (%)</label>
+            <div class="flex gap-1">
+              <button type="button" onclick="setTaxRate(0)" class="px-2 py-0.5 rounded-lg bg-slate-800 text-[11px] font-semibold text-slate-300">0%</button>
+              <button type="button" onclick="setTaxRate(3)" class="px-2 py-0.5 rounded-lg bg-slate-800 text-[11px] font-semibold text-slate-300">3%</button>
+              <button type="button" onclick="setTaxRate(10)" class="px-2 py-0.5 rounded-lg bg-slate-800 text-[11px] font-semibold text-slate-300">10%</button>
+              <button type="button" onclick="setTaxRate(20)" class="px-2 py-0.5 rounded-lg bg-slate-800 text-[11px] font-semibold text-slate-300">20%</button>
+            </div>
+          </div>
+          <input type="number" id="calc-tax" inputmode="decimal" value="20" oninput="renderCalculator()" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2 text-base font-bold text-white focus:outline-none focus:border-blue-500" />
+        </div>
+      </div>
+
+      <!-- Итоговая карточка расчёта -->
+      <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-2.5">
+        <div class="flex justify-between text-sm py-1 border-b border-slate-800">
+          <span class="text-slate-400">Валовая прибыль (до налога):</span>
+          <strong id="res-gross" class="text-white">0 ₸</strong>
+        </div>
+        <div class="flex justify-between text-sm py-1 border-b border-slate-800">
+          <span class="text-slate-400">Налог / Резерв:</span>
+          <strong id="res-tax" class="text-amber-400">0 ₸</strong>
+        </div>
+        <div class="flex justify-between text-sm py-1 border-b border-slate-800">
+          <span class="text-slate-400">Рентабельность (маржа):</span>
+          <strong id="res-margin" class="text-sky-400">0.0%</strong>
+        </div>
+        <div class="mt-2 p-3.5 rounded-xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-between">
+          <span class="text-sm font-bold text-emerald-300">Чистая прибыль на руки:</span>
+          <span id="res-net" class="text-xl font-extrabold text-emerald-400">0 ₸</span>
+        </div>
+
+        <button type="button" onclick="copyReportSummary()" class="w-full mt-2 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-sm transition active:scale-98">
+          Скопировать расчёт для отправки
+        </button>
+      </div>
+    </section>
+
+    <!-- ==================== ВКЛАДКА 3: СИНХРОНИЗАЦИЯ И ДАННЫЕ ==================== -->
+    <section id="tab-sync" class="hidden space-y-3">
+      <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3">
+        <h2 class="text-base font-bold text-white">Синхронизация: Телефон ↔ Ноутбук</h2>
+        <p class="text-xs text-slate-400 leading-relaxed">
+          Создайте код комнаты на телефоне и введите его в Telegram или браузере на ноутбуке — все записи будут обновляться автоматически.
+        </p>
+
+        <div>
+          <label class="block text-xs font-semibold text-slate-400 mb-1">Код облачной комнаты</label>
+          <input type="text" id="syncCodeInput" placeholder="Нажмите «Создать код» или вставьте свой..." class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-blue-500" />
+        </div>
+
+        <div id="syncDetailStatus" class="text-xs font-medium text-slate-400">
+          Текущий режим: данные сохраняются в памяти устройства.
+        </div>
+
+        <div class="grid grid-cols-1 gap-2 pt-1">
+          <button type="button" onclick="createCloudRoom()" class="w-full py-3 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-bold text-sm transition active:scale-98">
+            Создать новый код и выгрузить данные
+          </button>
+          <button type="button" onclick="pullCloudRoom()" class="w-full py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold text-sm border border-slate-700 transition active:scale-98">
+            Загрузить данные по коду комнаты
+          </button>
+        </div>
+      </div>
+
+      <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-2.5">
+        <h3 class="text-sm font-bold text-white">Резервная копия и очистка</h3>
+        <button type="button" onclick="exportCSV()" class="w-full py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold text-sm border border-slate-700 transition">
+          Скачать таблицу для Excel (.csv)
+        </button>
+        <button type="button" onclick="openConfirmModal('Очистить все записи и загрузить стартовый пример?', resetDemoData)" class="w-full py-2.5 rounded-xl bg-rose-950/60 hover:bg-rose-900/60 text-rose-300 font-semibold text-sm border border-rose-800/60 transition">
+          Сбросить к стартовому примеру
+        </button>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- Нижняя панель навигации -->
+  <nav class="fixed bottom-0 left-0 right-0 z-30 bg-[#0B1120]/95 backdrop-blur-md border-t border-slate-800 px-3 py-2">
+    <div class="max-w-xl mx-auto grid grid-cols-3 items-center gap-2">
+      <button type="button" id="nav-kassa" onclick="switchTab('kassa')" class="flex flex-col items-center justify-center py-1.5 rounded-xl text-blue-400 font-bold text-xs">
+        <span class="text-base mb-0.5">📒</span>
+        <span>Касса</span>
+      </button>
+
+      <button type="button" onclick="openEntryModal()" class="py-3 px-3 rounded-2xl bg-blue-600 hover:bg-blue-500 text-white font-extrabold text-xs sm:text-sm shadow-lg shadow-blue-600/30 transition active:scale-95">
+        ＋ Запись (5 сек)
+      </button>
+
+      <button type="button" id="nav-calc" onclick="switchTab('calc')" class="flex flex-col items-center justify-center py-1.5 rounded-xl text-slate-400 font-semibold text-xs">
+        <span class="text-base mb-0.5">🧮</span>
+        <span>Калькулятор</span>
+      </button>
+    </div>
+  </nav>
+
+  <!-- Модальное окно добавления / редактирования записи -->
+  <div id="entryModal" class="hidden fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div class="bg-slate-900 border-t sm:border border-slate-800 w-full max-w-xl rounded-t-3xl sm:rounded-3xl p-5 space-y-3.5 max-h-[92vh] overflow-y-auto">
+      <div class="flex items-center justify-between">
+        <h3 id="modalTitle" class="text-base font-extrabold text-white">Новая операция</h3>
+        <button type="button" onclick="closeEntryModal()" class="w-8 h-8 rounded-full bg-slate-800 text-slate-300 flex items-center justify-center text-sm font-bold">
+          ✕
+        </button>
+      </div>
+
+      <input type="hidden" id="editTxId" value="" />
+
+      <!-- Тип операции -->
+      <div>
+        <label class="block text-xs font-semibold text-slate-400 mb-1.5">Тип операции</label>
+        <div class="grid grid-cols-3 gap-2">
+          <button type="button" data-type="expense" onclick="selectSeg('type', 'expense', this)" class="seg-type py-2.5 rounded-xl text-xs font-bold bg-rose-600 text-white border border-rose-500">
+            Расход
+          </button>
+          <button type="button" data-type="income" onclick="selectSeg('type', 'income', this)" class="seg-type py-2.5 rounded-xl text-xs font-bold bg-slate-800 text-slate-300 border border-slate-700">
+            Доход
+          </button>
+          <button type="button" data-type="refund" onclick="selectSeg('type', 'refund', this)" class="seg-type py-2.5 rounded-xl text-xs font-bold bg-slate-800 text-slate-300 border border-slate-700">
+            Возврат
+          </button>
+        </div>
+      </div>
+
+      <!-- Сумма -->
+      <div>
+        <label class="block text-xs font-semibold text-slate-400 mb-1">Сумма (₸)</label>
+        <input type="number" id="inpAmount" inputmode="numeric" placeholder="0" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-2xl font-extrabold text-white focus:outline-none focus:border-blue-500" />
+        <div class="flex flex-wrap gap-1.5 mt-2">
+          <button type="button" onclick="addQuickAmount(10000)" class="px-2.5 py-1 rounded-lg bg-slate-800 text-blue-300 text-xs font-semibold border border-slate-700">+10 000</button>
+          <button type="button" onclick="addQuickAmount(50000)" class="px-2.5 py-1 rounded-lg bg-slate-800 text-blue-300 text-xs font-semibold border border-slate-700">+50 000</button>
+          <button type="button" onclick="addQuickAmount(100000)" class="px-2.5 py-1 rounded-lg bg-slate-800 text-blue-300 text-xs font-semibold border border-slate-700">+100 000</button>
+          <button type="button" onclick="addQuickAmount(500000)" class="px-2.5 py-1 rounded-lg bg-slate-800 text-blue-300 text-xs font-semibold border border-slate-700">+500 000</button>
+        </div>
+      </div>
+
+      <!-- Дата и Категория -->
+      <div class="grid grid-cols-2 gap-2.5">
+        <div>
+          <label class="block text-xs font-semibold text-slate-400 mb-1">Дата</label>
+          <input type="date" id="inpDate" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-blue-500" />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-400 mb-1">Категория</label>
+          <select id="inpCategory" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-blue-500">
+            <option value="Основной проект">Основной проект</option>
+            <option value="Закуп / Товар">Закуп / Товар</option>
+            <option value="Логистика / Транспорт">Логистика / Транспорт</option>
+            <option value="Операционные">Операционные</option>
+            <option value="Личные">Личные</option>
+            <option value="Прочее">Прочее</option>
+          </select>
+        </div>
+      </div>
+
+      <!-- Счёт -->
+      <div>
+        <label class="block text-xs font-semibold text-slate-400 mb-1.5">Счёт / Способ оплаты</label>
+        <div class="grid grid-cols-3 gap-2">
+          <button type="button" data-acc="Карта" onclick="selectSeg('account', 'Карта', this)" class="seg-acc py-2 rounded-xl text-xs font-bold bg-blue-600 text-white border border-blue-500">
+            Карта
+          </button>
+          <button type="button" data-acc="Наличные" onclick="selectSeg('account', 'Наличные', this)" class="seg-acc py-2 rounded-xl text-xs font-bold bg-slate-800 text-slate-300 border border-slate-700">
+            Наличные
+          </button>
+          <button type="button" data-acc="Счёт / Банк" onclick="selectSeg('account', 'Счёт / Банк', this)" class="seg-acc py-2 rounded-xl text-xs font-bold bg-slate-800 text-slate-300 border border-slate-700">
+            Счёт / Банк
+          </button>
+        </div>
+      </div>
+
+      <!-- Описание -->
+      <div>
+        <label class="block text-xs font-semibold text-slate-400 mb-1">Комментарий / Назначение</label>
+        <input type="text" id="inpDesc" placeholder="Например: Оплата партии, аванс, поступление..." class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-blue-500" />
+      </div>
+
+      <button type="button" onclick="handleSaveEntry()" class="w-full py-3.5 rounded-2xl bg-blue-600 hover:bg-blue-500 text-white font-extrabold text-sm shadow-lg shadow-blue-600/25 transition active:scale-98">
+        Сохранить операцию
+      </button>
+    </div>
+  </div>
+
+  <!-- Модальное окно подтверждения (вместо confirm) -->
+  <div id="confirmModal" class="hidden fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 max-w-sm w-full space-y-4">
+      <p id="confirmText" class="text-sm text-slate-200 font-medium leading-relaxed"></p>
+      <div class="grid grid-cols-2 gap-2">
+        <button type="button" onclick="closeConfirmModal()" class="py-2.5 rounded-xl bg-slate-800 text-slate-300 font-semibold text-xs">
+          Отмена
+        </button>
+        <button type="button" id="confirmYesBtn" class="py-2.5 rounded-xl bg-rose-600 text-white font-bold text-xs">
+          Подтвердить
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Всплывающее уведомление (Toast) -->
+  <div id="toastBox" class="hidden fixed top-16 left-1/2 -translate-x-1/2 z-50 bg-slate-800 text-white border border-slate-700 px-4 py-2 rounded-full text-xs font-semibold shadow-xl"></div>
+
+  <script>
+    const STORAGE_KEY = 'personal_kassa_universal_v1';
+    const SYNC_KEY = 'personal_kassa_sync_code_v1';
+
+    let transactions = [];
+    let activeCategory = 'ALL';
+    let formState = { type: 'expense', account: 'Карта' };
+    let pendingConfirmAction = null;
+
+    const SAMPLE_DATA = [
+      { id: 101, date: getTodayISO(), type: 'income', amount: 1500000, category: 'Основной проект', account: 'Счёт / Банк', desc: 'Поступление оплаты по договору' },
+      { id: 102, date: getTodayISO(), type: 'expense', amount: 850000, category: 'Закуп / Товар', account: 'Карта', desc: 'Закуп сырья / товара' },
+      { id: 103, date: getTodayISO(), type: 'expense', amount: 180000, category: 'Логистика / Транспорт', account: 'Наличные', desc: 'Доставка и погрузка' },
+      { id: 104, date: getTodayISO(), type: 'expense', amount: 45000, category: 'Операционные', account: 'Карта', desc: 'Упаковка и расходные материалы' }
+    ];
+
+    function getTodayISO() {
+      const d = new Date();
+      const y = d.getFullYear();
+      const m = String(d.getMonth() + 1).padStart(2, '0');
+      const day = String(d.getDate()).padStart(2, '0');
+      return `${y}-${m}-${day}`;
+    }
+
+    function formatDateRU(iso) {
+      if (!iso) return '';
+      if (iso.includes('-') && iso.length === 10) {
+        const [y, m, d] = iso.split('-');
+        return `${d}.${m}.${y}`;
+      }
+      return iso;
+    }
+
+    function formatKZT(val) {
+      return Math.round(Number(val) || 0).toLocaleString('ru-RU') + ' ₸';
+    }
+
+    function showToast(msg) {
+      const el = document.getElementById('toastBox');
+      if (!el) return;
+      el.textContent = msg;
+      el.classList.remove('hidden');
+      clearTimeout(window.__toastTimer);
+      window.__toastTimer = setTimeout(() => el.classList.add('hidden'), 2400);
+    }
+
+    function loadLocalTransactions() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) {
+          transactions = [...SAMPLE_DATA];
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(transactions));
+        } else {
+          transactions = JSON.parse(raw);
+        }
+      } catch (e) {
+        transactions = [...SAMPLE_DATA];
+      }
+    }
+
+    async function persistTransactions() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(transactions));
+      } catch (e) {}
+      renderAll();
+      await pushCloudSilent();
+    }
+
+    function switchTab(tabName) {
+      ['kassa', 'calc', 'sync'].forEach(t => {
+        const sec = document.getElementById('tab-' + t);
+        if (sec) sec.classList.toggle('hidden', t !== tabName);
+      });
+      const navKassa = document.getElementById('nav-kassa');
+      const navCalc = document.getElementById('nav-calc');
+      if (navKassa) {
+        navKassa.className = tabName === 'kassa'
+          ? 'flex flex-col items-center justify-center py-1.5 rounded-xl text-blue-400 font-bold text-xs'
+          : 'flex flex-col items-center justify-center py-1.5 rounded-xl text-slate-400 font-semibold text-xs';
+      }
+      if (navCalc) {
+        navCalc.className = tabName === 'calc'
+          ? 'flex flex-col items-center justify-center py-1.5 rounded-xl text-blue-400 font-bold text-xs'
+          : 'flex flex-col items-center justify-center py-1.5 rounded-xl text-slate-400 font-semibold text-xs';
+      }
+      if (tabName === 'calc') {
+        syncCalcFromLedger();
+      }
+    }
+
+    function setCategoryFilter(cat, btn) {
+      activeCategory = cat;
+      document.querySelectorAll('.filter-chip').forEach(el => {
+        el.className = 'filter-chip px-3 py-1.5 rounded-full text-xs font-semibold bg-slate-800/80 text-slate-300 border border-slate-700/70 whitespace-nowrap';
+      });
+      if (btn) {
+        btn.className = 'filter-chip px-3 py-1.5 rounded-full text-xs font-semibold bg-blue-600 text-white whitespace-nowrap';
+      }
+      renderAll();
+    }
+
+    function computeSummary() {
+      let income = 0;
+      let grossExpense = 0;
+      let refunds = 0;
+      let byAcc = { 'Карта': 0, 'Наличные': 0, 'Счёт / Банк': 0 };
+
+      transactions.forEach(tx => {
+        const amt = Number(tx.amount) || 0;
+        const acc = tx.account || 'Карта';
+        if (byAcc[acc] === undefined) byAcc[acc] = 0;
+
+        if (tx.type === 'income') {
+          income += amt;
+          byAcc[acc] += amt;
+        } else if (tx.type === 'expense') {
+          grossExpense += amt;
+          byAcc[acc] -= amt;
+        } else if (tx.type === 'refund') {
+          refunds += amt;
+          byAcc[acc] += amt;
+        }
+      });
+
+      const netExpense = Math.max(0, grossExpense - refunds);
+      const balance = income - netExpense;
+      const taxRate = (Number(document.getElementById('calc-tax')?.value) || 20) / 100;
+      const taxAmt = balance > 0 ? balance * taxRate : 0;
+      const netAfterTax = balance - taxAmt;
+
+      return { income, netExpense, balance, netAfterTax, taxRate, byAcc };
+    }
+
+    function renderAll() {
+      const stats = computeSummary();
+
+      document.getElementById('kpi-income').textContent = formatKZT(stats.income);
+      document.getElementById('kpi-expense').textContent = formatKZT(stats.netExpense);
+      document.getElementById('kpi-balance').textContent = formatKZT(stats.balance);
+      document.getElementById('kpi-net').textContent = formatKZT(stats.netAfterTax);
+      document.getElementById('kpi-net-sub').textContent = `При ставке ${Math.round(stats.taxRate * 100)}%`;
+
+      document.getElementById('acc-card').textContent = formatKZT(stats.byAcc['Карта']);
+      document.getElementById('acc-cash').textContent = formatKZT(stats.byAcc['Наличные']);
+      document.getElementById('acc-bank').textContent = formatKZT(stats.byAcc['Счёт / Банк']);
+
+      const query = (document.getElementById('searchInput')?.value || '').trim().toLowerCase();
+      const filtered = transactions
+        .filter(tx => activeCategory === 'ALL' || tx.category === activeCategory)
+        .filter(tx => !query || (tx.desc || '').toLowerCase().includes(query) || String(tx.amount).includes(query))
+        .sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.id - a.id));
+
+      const listEl = document.getElementById('tx-list');
+      if (!filtered.length) {
+        listEl.innerHTML = `
+          <div class="bg-slate-900/60 border border-slate-800 rounded-2xl p-6 text-center text-xs text-slate-400">
+            Операций по выбранному фильтру пока нет. Нажмите <b>«＋ Запись»</b> внизу экрана.
+          </div>
+        `;
+        return;
+      }
+
+      listEl.innerHTML = filtered.map(tx => {
+        const isInc = tx.type === 'income';
+        const isRef = tx.type === 'refund';
+        const badgeHtml = isInc
+          ? '<span class="px-2 py-0.5 rounded-md text-[10px] font-bold bg-emerald-500/15 text-emerald-400">Доход</span>'
+          : isRef
+            ? '<span class="px-2 py-0.5 rounded-md text-[10px] font-bold bg-sky-500/15 text-sky-400">Возврат</span>'
+            : '<span class="px-2 py-0.5 rounded-md text-[10px] font-bold bg-rose-500/15 text-rose-400">Расход</span>';
+
+        const sign = (isInc || isRef) ? '+ ' : '− ';
+        const amtColor = isInc ? 'text-emerald-400' : (isRef ? 'text-sky-400' : 'text-slate-100');
+
+        return `
+          <div class="bg-slate-900 border border-slate-800/90 rounded-2xl p-3.5 flex items-start justify-between gap-3">
+            <div class="min-w-0 flex-1" onclick="editTransaction(${tx.id})">
+              <div class="flex items-center gap-1.5 flex-wrap mb-1">
+                ${badgeHtml}
+                <span class="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-slate-800 text-slate-300">${tx.category || 'Прочее'}</span>
+                <span class="px-2 py-0.5 rounded-md text-[10px] font-medium bg-slate-800/60 text-slate-400">${tx.account || 'Карта'}</span>
+              </div>
+              <div class="text-sm font-bold text-white truncate">${escapeHtml(tx.desc || 'Без описания')}</div>
+              <div class="text-[11px] text-slate-400 mt-0.5">${formatDateRU(tx.date)}</div>
+            </div>
+            <div class="flex flex-col items-end gap-1.5 shrink-0">
+              <div class="text-sm font-extrabold ${amtColor}">${sign}${formatKZT(tx.amount)}</div>
+              <button type="button" onclick="askDeleteTx(${tx.id})" class="text-xs text-slate-500 hover:text-rose-400 px-1.5 py-0.5 rounded">
+                Удалить
+              </button>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function escapeHtml(str) {
+      return String(str).replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
+    }
+
+    function openEntryModal() {
+      document.getElementById('editTxId').value = '';
+      document.getElementById('modalTitle').textContent = 'Новая операция';
+      document.getElementById('inpAmount').value = '';
+      document.getElementById('inpDesc').value = '';
+      document.getElementById('inpDate').value = getTodayISO();
+      selectSeg('type', 'expense', document.querySelector('.seg-type[data-type="expense"]'));
+      selectSeg('account', 'Карта', document.querySelector('.seg-acc[data-acc="Карта"]'));
+      document.getElementById('entryModal').classList.remove('hidden');
+      setTimeout(() => document.getElementById('inpAmount').focus(), 80);
+    }
+
+    function editTransaction(id) {
+      const tx = transactions.find(t => t.id === id);
+      if (!tx) return;
+      document.getElementById('editTxId').value = String(tx.id);
+      document.getElementById('modalTitle').textContent = 'Редактировать операцию';
+      document.getElementById('inpAmount').value = tx.amount;
+      document.getElementById('inpDate').value = tx.date || getTodayISO();
+      document.getElementById('inpCategory').value = tx.category || 'Основной проект';
+      document.getElementById('inpDesc').value = tx.desc || '';
+      selectSeg('type', tx.type || 'expense', document.querySelector(`.seg-type[data-type="${tx.type || 'expense'}"]`));
+      selectSeg('account', tx.account || 'Карта', document.querySelector(`.seg-acc[data-acc="${tx.account || 'Карта'}"]`));
+      document.getElementById('entryModal').classList.remove('hidden');
+    }
+
+    function closeEntryModal() {
+      document.getElementById('entryModal').classList.add('hidden');
+    }
+
+    function selectSeg(group, value, el) {
+      formState[group] = value;
+      if (group === 'type') {
+        document.querySelectorAll('.seg-type').forEach(b => {
+          b.className = 'seg-type py-2.5 rounded-xl text-xs font-bold bg-slate-800 text-slate-300 border border-slate-700';
+        });
+        if (el) {
+          const activeColors = value === 'income'
+            ? 'bg-emerald-600 text-white border-emerald-500'
+            : value === 'refund'
+              ? 'bg-sky-600 text-white border-sky-500'
+              : 'bg-rose-600 text-white border-rose-500';
+          el.className = `seg-type py-2.5 rounded-xl text-xs font-bold border ${activeColors}`;
+        }
+      } else if (group === 'account') {
+        document.querySelectorAll('.seg-acc').forEach(b => {
+          b.className = 'seg-acc py-2 rounded-xl text-xs font-bold bg-slate-800 text-slate-300 border border-slate-700';
+        });
+        if (el) {
+          el.className = 'seg-acc py-2 rounded-xl text-xs font-bold bg-blue-600 text-white border border-blue-500';
+        }
+      }
+    }
+
+    function addQuickAmount(delta) {
+      const inp = document.getElementById('inpAmount');
+      inp.value = (Number(inp.value) || 0) + delta;
+    }
+
+    async function handleSaveEntry() {
+      const amount = Number(document.getElementById('inpAmount').value);
+      if (!amount || amount <= 0) {
+        showToast('Укажите сумму больше 0');
+        return;
+      }
+      const editId = document.getElementById('editTxId').value;
+      const txObj = {
+        id: editId ? Number(editId) : Date.now(),
+        date: document.getElementById('inpDate').value || getTodayISO(),
+        type: formState.type,
+        amount: amount,
+        category: document.getElementById('inpCategory').value,
+        account: formState.account,
+        desc: document.getElementById('inpDesc').value.trim() || 'Операция по кассе'
+      };
+
+      if (editId) {
+        const idx = transactions.findIndex(t => t.id === Number(editId));
+        if (idx >= 0) transactions[idx] = txObj;
+      } else {
+        transactions.push(txObj);
+      }
+
+      await persistTransactions();
+      if (window.Telegram?.WebApp?.HapticFeedback) {
+        window.Telegram.WebApp.HapticFeedback.notificationOccurred('success');
+      }
+      closeEntryModal();
+      showToast(editId ? 'Запись обновлена' : 'Запись добавлена в кассу');
+    }
+
+    function askDeleteTx(id) {
+      openConfirmModal('Удалить эту запись из кассы?', async () => {
+        transactions = transactions.filter(t => t.id !== id);
+        await persistTransactions();
+        showToast('Запись удалена');
+      });
+    }
+
+    function openConfirmModal(text, onYes) {
+      document.getElementById('confirmText').textContent = text;
+      pendingConfirmAction = onYes;
+      document.getElementById('confirmModal').classList.remove('hidden');
+    }
+
+    function closeConfirmModal() {
+      document.getElementById('confirmModal').classList.add('hidden');
+      pendingConfirmAction = null;
+    }
+
+    document.getElementById('confirmYesBtn').addEventListener('click', async () => {
+      const fn = pendingConfirmAction;
+      closeConfirmModal();
+      if (typeof fn === 'function') await fn();
+    });
+
+    async function resetDemoData() {
+      transactions = [...SAMPLE_DATA];
+      await persistTransactions();
+      showToast('Загружен стартовый пример');
+    }
+
+    // Калькулятор прибыли
+    function syncCalcFromLedger() {
+      const stats = computeSummary();
+      document.getElementById('calc-rev').value = Math.round(stats.income);
+      document.getElementById('calc-cost').value = Math.round(stats.netExpense);
+      renderCalculator();
+    }
+
+    function setTaxRate(r) {
+      document.getElementById('calc-tax').value = r;
+      renderCalculator();
+      renderAll();
+    }
+
+    function renderCalculator() {
+      const rev = Number(document.getElementById('calc-rev').value) || 0;
+      const cost = Number(document.getElementById('calc-cost').value) || 0;
+      const taxPct = Number(document.getElementById('calc-tax').value) || 0;
+
+      const gross = rev - cost;
+      const tax = gross > 0 ? gross * (taxPct / 100) : 0;
+      const net = gross - tax;
+      const margin = rev > 0 ? (net / rev) * 100 : 0;
+
+      document.getElementById('res-gross').textContent = formatKZT(gross);
+      document.getElementById('res-tax').textContent = formatKZT(tax);
+      document.getElementById('res-margin').textContent = margin.toFixed(1) + '%';
+      document.getElementById('res-net').textContent = formatKZT(net);
+    }
+
+    function copyReportSummary() {
+      const rev = document.getElementById('calc-rev').value;
+      const cost = document.getElementById('calc-cost').value;
+      const gross = document.getElementById('res-gross').textContent;
+      const tax = document.getElementById('res-tax').textContent;
+      const net = document.getElementById('res-net').textContent;
+      const text = `Сводка по кассе:\n• Выручка: ${formatKZT(rev)}\n• Расходы: ${formatKZT(cost)}\n• Валовая прибыль: ${gross}\n• Налог/резерв: ${tax}\n• Чистая прибыль: ${net}`;
+
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        document.execCommand('copy');
+        showToast('Отчёт скопирован в буфер обмена');
+      } catch (e) {
+        showToast('Не удалось скопировать');
+      }
+      document.body.removeChild(ta);
+    }
+
+    // Выгрузка в CSV для Excel
+    function exportCSV() {
+      const header = ['Дата', 'Тип', 'Категория', 'Счёт', 'Описание', 'Сумма (KZT)'];
+      const typeMap = { income: 'Доход', expense: 'Расход', refund: 'Возврат' };
+      const rows = [header];
+      transactions.forEach(tx => {
+        rows.push([
+          formatDateRU(tx.date),
+          typeMap[tx.type] || tx.type,
+          tx.category,
+          tx.account,
+          tx.desc,
+          tx.amount
+        ]);
+      });
+      const csv = '\uFEFF' + rows.map(r => r.map(v => `"${String(v ?? '').replace(/"/g, '""')}"`).join(';')).join('\n');
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `Lichnaya_Kassa_${getTodayISO()}.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast('Файл для Excel скачан');
+    }
+
+    // Облачная синхронизация
+    function updateSyncUI(code, ok) {
+      const dot = document.getElementById('syncDot');
+      const lbl = document.getElementById('syncLabel');
+      const det = document.getElementById('syncDetailStatus');
+      if (code && ok) {
+        if (dot) dot.className = 'w-2 h-2 rounded-full bg-emerald-400 inline-block';
+        if (lbl) lbl.textContent = 'Синхронизировано';
+        if (det) det.textContent = `Активный код комнаты: ${code}`;
+      } else {
+        if (dot) dot.className = 'w-2 h-2 rounded-full bg-slate-500 inline-block';
+        if (lbl) lbl.textContent = 'Локально на устройстве';
+      }
+    }
+
+    async function createCloudRoom() {
+      showToast('Создание комнаты...');
+      try {
+        const res = await fetch('https://jsonblob.com/api/jsonBlob', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+          body: JSON.stringify({ transactions })
+        });
+        const loc = res.headers.get('Location') || '';
+        const code = loc.split('/').pop();
+        if (code) {
+          localStorage.setItem(SYNC_KEY, code);
+          document.getElementById('syncCodeInput').value = code;
+          updateSyncUI(code, true);
+          showToast('Код комнаты создан!');
+        } else {
+          showToast('Не удалось создать комнату');
+        }
+      } catch (e) {
+        showToast('Ошибка сети при синхронизации');
+      }
+    }
+
+    async function pullCloudRoom() {
+      const code = document.getElementById('syncCodeInput').value.trim();
+      if (!code) {
+        showToast('Введите код комнаты');
+        return;
+      }
+      showToast('Загрузка данных...');
+      try {
+        const res = await fetch('https://jsonblob.com/api/jsonBlob/' + encodeURIComponent(code));
+        if (!res.ok) throw new Error('Not found');
+        const data = await res.json();
+        if (Array.isArray(data.transactions)) {
+          transactions = data.transactions;
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(transactions));
+          localStorage.setItem(SYNC_KEY, code);
+          updateSyncUI(code, true);
+          renderAll();
+          showToast('Данные успешно загружены');
+        }
+      } catch (e) {
+        showToast('Код не найден или ошибка сети');
+      }
+    }
+
+    async function pushCloudSilent() {
+      const code = localStorage.getItem(SYNC_KEY);
+      if (!code) return;
+      try {
+        await fetch('https://jsonblob.com/api/jsonBlob/' + encodeURIComponent(code), {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ transactions })
+        });
+        updateSyncUI(code, true);
+      } catch (e) {}
+    }
+
+    function initCloud() {
+      const savedCode = localStorage.getItem(SYNC_KEY);
+      if (savedCode) {
+        document.getElementById('syncCodeInput').value = savedCode;
+        updateSyncUI(savedCode, true);
+        pullCloudRoom();
+      }
+    }
+
     function initTelegramWebApp() {
       try {
         const tg = window.Telegram && window.Telegram.WebApp;
         if (!tg) return;
         tg.ready();
         tg.expand();
-        if (typeof tg.setHeaderColor === 'function') {
-          tg.setHeaderColor('#0B1120');
-        }
-        if (typeof tg.setBackgroundColor === 'function') {
-          tg.setBackgroundColor('#0B1120');
-        }
+        if (typeof tg.setHeaderColor === 'function') tg.setHeaderColor('#0B1120');
+        if (typeof tg.setBackgroundColor === 'function') tg.setBackgroundColor('#0B1120');
       } catch (e) {}
     }
 
     // Запуск приложения
     initTelegramWebApp();
     loadLocalTransactions();
-    setupPwaAssets();
-    bindEvents();
     renderAll();
     initCloud();
   </script>
