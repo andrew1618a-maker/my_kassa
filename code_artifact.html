@@ -1,0 +1,43 @@
+<!-- ... existing code ... -->
+  <meta name="apple-mobile-web-app-title" content="Личная Касса" />
+  <link id="dynamicManifest" rel="manifest" href="" />
+  <link id="dynamicAppleIcon" rel="apple-touch-icon" href="" />
+  <title>Личная Касса — Универсальный учёт финансов</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <script src="https://cdn.tailwindcss.com"></script>
+<!-- ... existing code ... -->
+          await persistTransaction(txObj);
+          if (window.Telegram?.WebApp?.HapticFeedback) {
+            window.Telegram.WebApp.HapticFeedback.notificationOccurred('success');
+          }
+          closeEntryModal();
+          showToast(editId ? 'Запись обновлена' : 'Запись добавлена в кассу');
+        });
+      }
+<!-- ... existing code ... -->
+    // Инициализация Telegram Mini App (если открыто внутри Telegram)
+    function initTelegramWebApp() {
+      try {
+        const tg = window.Telegram && window.Telegram.WebApp;
+        if (!tg) return;
+        tg.ready();
+        tg.expand();
+        if (typeof tg.setHeaderColor === 'function') {
+          tg.setHeaderColor('#0B1120');
+        }
+        if (typeof tg.setBackgroundColor === 'function') {
+          tg.setBackgroundColor('#0B1120');
+        }
+      } catch (e) {}
+    }
+
+    // Запуск приложения
+    initTelegramWebApp();
+    loadLocalTransactions();
+    setupPwaAssets();
+    bindEvents();
+    renderAll();
+    initCloud();
+  </script>
+</body>
+</html>
